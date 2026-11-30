@@ -38,15 +38,15 @@ export function allowPreviewAttribute(tag: string, name: string, value: string, 
 const OFFLINE_TAGS = ['script', 'iframe', 'object', 'embed', 'meta', 'base', 'link', 'form', 'audio', 'video', 'source', 'track'];
 
 /** Sanitize H5 while it is still inert; CSS is confined by the frame's CSP. */
-function offlineHtml(content: string, keepStyles: boolean): string {
+function offlineHtml(content: string, keepStyles: boolean, allowLinks = false): string {
   const purifier = DOMPurify(window);
   purifier.addHook('uponSanitizeAttribute', (node, data) => {
-    if (!allowPreviewAttribute(node.tagName.toLowerCase(), data.attrName, data.attrValue, false, false)
+    if (!allowPreviewAttribute(node.tagName.toLowerCase(), data.attrName, data.attrValue, false, allowLinks)
       || (!keepStyles && data.attrName === 'style')) data.keepAttr = false;
   });
   return purifier.sanitize(content, {
     WHOLE_DOCUMENT: keepStyles,
-    ADD_TAGS: keepStyles ? ['style'] : [],
+    ADD_TAGS: keepStyles ? ['style', 'annotation', 'foreignObject'] : [],
     FORBID_TAGS: keepStyles ? OFFLINE_TAGS : [...OFFLINE_TAGS, 'style'],
   });
 }
@@ -55,15 +55,25 @@ export function previewSandbox(allowNetwork = false): string {
   return allowNetwork ? 'allow-scripts allow-modals allow-forms' : '';
 }
 
+const FULL_DOC_HEAD_PREFIX = /^(\s*(?:<!doctype\s+html[^>]*>\s*)?<html(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>\s*<head(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>)/i;
+
 /** Network permission is deliberately temporary and is never embedded in a draft. */
-export function createPreviewDocument(content: string, allowNetwork = false, printNonce?: string): string {
+export function createPreviewDocument(content: string, allowNetwork = false, printNonce?: string, allowLinks = false): string {
   const scriptPolicy = printNonce ? `'nonce-${printNonce}'` : "'none'";
   const policy = allowNetwork
     ? "base-uri 'none'; object-src 'none'"
     : `default-src 'none'; script-src ${scriptPolicy}; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'`;
+  const headMeta = `<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">`;
+  const body = allowNetwork ? content : offlineHtml(content, true, allowLinks);
   // The owned CSP comes before all document markup. An authored CSP can only
   // further restrict it, never weaken it. No document script runs offline.
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>${allowNetwork ? content : offlineHtml(content, true)}</body></html>`;
+  const headMatch = FULL_DOC_HEAD_PREFIX.exec(body);
+  if (headMatch) {
+    const prefix = headMatch[1];
+    const hasDoctype = /^\s*<!doctype\s+html/i.test(prefix);
+    return `${hasDoctype ? '' : '<!doctype html>'}${prefix}${headMeta}${body.slice(prefix.length)}`;
+  }
+  return `<!doctype html><html lang="zh-CN"><head>${headMeta}</head><body>${body}</body></html>`;
 }
 
 /** Clipboard targets need not honor CSP, so remove H5 CSS as well when offline. */

@@ -20,6 +20,7 @@ function trustedAppEntry() {
 }
 
 if (trustedAppEntry()) {
+  let openFileListeners = 0;
   contextBridge.exposeInMainWorld('easymdDesktop', Object.freeze({
     preparePreview: () => {
       if (!trustedAppEntry()) return false;
@@ -44,13 +45,22 @@ if (trustedAppEntry()) {
           ...(typeof file.workspacePath === 'string' ? { workspacePath: file.workspacePath } : {}) });
       };
       ipcRenderer.on('easymd:opened-file', handler);
+      openFileListeners += 1;
       try { ipcRenderer.send('easymd:open-files-ready'); }
-      catch (error) { active = false; ipcRenderer.removeListener('easymd:opened-file', handler); throw error; }
+      catch (error) {
+        active = false;
+        openFileListeners = Math.max(0, openFileListeners - 1);
+        ipcRenderer.removeListener('easymd:opened-file', handler);
+        throw error;
+      }
       return () => {
         if (!active) return;
         active = false;
+        openFileListeners = Math.max(0, openFileListeners - 1);
         ipcRenderer.removeListener('easymd:opened-file', handler);
-        try { ipcRenderer.send('easymd:open-files-not-ready'); } catch { /* Window is closing. */ }
+        if (openFileListeners === 0) {
+          try { ipcRenderer.send('easymd:open-files-not-ready'); } catch { /* Window is closing. */ }
+        }
       };
     },
   }));

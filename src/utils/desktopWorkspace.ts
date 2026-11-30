@@ -68,7 +68,14 @@ class DesktopHandle {
 
 class DesktopFile extends DesktopHandle {
   private version?: string;
-  constructor(path: string, workspaceId: string, version?: string) { super(path, 'file', workspaceId); this.version = version; }
+  readonly size?: number;
+  readonly lastModified?: number;
+  constructor(path: string, workspaceId: string, version?: string, size?: number, lastModified?: number) {
+    super(path, 'file', workspaceId);
+    this.version = version;
+    this.size = size;
+    this.lastModified = lastModified;
+  }
   async getFile() {
     const result = await request<{ content: string; version: string; lastModified: number }>('read', this.path);
     this.version = result.version;
@@ -107,7 +114,7 @@ class DesktopDirectory extends DesktopHandle {
       entry = await request<Entry>('create', path, { content: '' });
     }
     if (entry.kind !== 'file') throw new DOMException('该名称对应一个文件夹', 'TypeMismatchError');
-    return new DesktopFile(path, this.workspaceId, entry.version) as unknown as FileSystemFileHandle;
+    return new DesktopFile(path, this.workspaceId, entry.version, entry.size, entry.lastModified) as unknown as FileSystemFileHandle;
   }
   async getDirectoryHandle(name: string, options?: { create?: boolean }) {
     const path = childPath(this.path, name);
@@ -123,7 +130,8 @@ class DesktopDirectory extends DesktopHandle {
   async *entries() {
     const result = await request<{ entries: Entry[] }>('list', this.path);
     for (const entry of result.entries) yield [entry.name, entry.kind === 'file'
-      ? new DesktopFile(entry.path, this.workspaceId, entry.version) : new DesktopDirectory(entry.path, this.workspaceId)] as const;
+      ? new DesktopFile(entry.path, this.workspaceId, entry.version, entry.size, entry.lastModified)
+      : new DesktopDirectory(entry.path, this.workspaceId)] as const;
   }
   async resolve(other: unknown) {
     if (!(other instanceof DesktopHandle) || other.workspaceId !== this.workspaceId) return null;
@@ -152,7 +160,7 @@ export async function connectDesktopWorkspace() {
 }
 
 function safeName(value: string, fallback: string) {
-  let name = value.replace(/[\\/\x00-\x1f\x7f:]/g, '_').replace(/^\.+/, '').trim();
+  let name = value.replace(/[\\/\x00-\x1f\x7f:]/g, '_').trim().replace(/^\.+/, '').trim();
   while (new TextEncoder().encode(name).length > 180) name = Array.from(name).slice(0, -1).join('');
   return name || fallback;
 }

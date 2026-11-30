@@ -68,11 +68,38 @@ interface DialogState {
 }
 
 export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Modal Dialog State
+  // Modal Dialog State (queued so overlapping calls never orphan a Promise)
   const [activeDialog, setActiveDialog] = useState<DialogState | null>(null);
+  const dialogQueueRef = useRef<DialogState[]>([]);
+  const activeDialogRef = useRef<DialogState | null>(null);
+  activeDialogRef.current = activeDialog;
   const [promptValue, setPromptValue] = useState<string>('');
   const [promptError, setPromptError] = useState<string | null>(null);
   const promptInputRef = useRef<HTMLInputElement>(null);
+
+  const activateDialog = (dialog: DialogState | null) => {
+    activeDialogRef.current = dialog;
+    setActiveDialog(dialog);
+    if (dialog?.type === 'prompt') {
+      setPromptValue(dialog.promptOptions?.defaultValue || '');
+      setPromptError(null);
+    } else {
+      setPromptError(null);
+    }
+  };
+
+  const enqueueDialog = (dialog: DialogState) => {
+    if (!activeDialogRef.current) {
+      activateDialog(dialog);
+    } else {
+      dialogQueueRef.current.push(dialog);
+    }
+  };
+
+  const advanceDialogQueue = () => {
+    const next = dialogQueueRef.current.shift() || null;
+    activateDialog(next);
+  };
 
   // Toast State
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -80,12 +107,13 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // Focus and select input on prompt open
   useEffect(() => {
     if (activeDialog?.type === 'prompt') {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (promptInputRef.current) {
           promptInputRef.current.focus();
           promptInputRef.current.select();
         }
       }, 50);
+      return () => clearTimeout(timer);
     }
   }, [activeDialog]);
 
@@ -94,24 +122,28 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     if (!activeDialog) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         handleCancel();
       } else if (e.key === 'Enter') {
-        // If input focused or confirm dialog
+        const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+        if (activeTag === 'BUTTON') return;
         e.preventDefault();
+        e.stopPropagation();
         handleConfirm();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [activeDialog, promptValue]);
 
   // Confirm API
   const confirm = (options: ConfirmOptions): Promise<boolean> => {
     return new Promise((resolve) => {
-      setActiveDialog({
+      enqueueDialog({
         type: 'confirm',
         confirmOptions: options,
         resolve,
@@ -122,9 +154,7 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // Prompt API
   const prompt = (options: PromptOptions): Promise<string | null> => {
     return new Promise((resolve) => {
-      setPromptValue(options.defaultValue || '');
-      setPromptError(null);
-      setActiveDialog({
+      enqueueDialog({
         type: 'prompt',
         promptOptions: options,
         resolve,
@@ -134,33 +164,35 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   // Handle Cancel
   const handleCancel = () => {
-    if (!activeDialog) return;
-    if (activeDialog.type === 'confirm') {
-      activeDialog.resolve(false);
+    const current = activeDialogRef.current;
+    if (!current) return;
+    if (current.type === 'confirm') {
+      current.resolve(false);
     } else {
-      activeDialog.resolve(null);
+      current.resolve(null);
     }
-    setActiveDialog(null);
+    advanceDialogQueue();
   };
 
   // Handle Confirm
   const handleConfirm = () => {
-    if (!activeDialog) return;
+    const current = activeDialogRef.current;
+    if (!current) return;
 
-    if (activeDialog.type === 'confirm') {
-      activeDialog.resolve(true);
-      setActiveDialog(null);
-    } else if (activeDialog.type === 'prompt') {
+    if (current.type === 'confirm') {
+      current.resolve(true);
+      advanceDialogQueue();
+    } else if (current.type === 'prompt') {
       const trimmed = promptValue.trim();
-      if (activeDialog.promptOptions?.validate) {
-        const err = activeDialog.promptOptions.validate(trimmed);
+      if (current.promptOptions?.validate) {
+        const err = current.promptOptions.validate(trimmed);
         if (err) {
           setPromptError(err);
           return;
         }
       }
-      activeDialog.resolve(trimmed);
-      setActiveDialog(null);
+      current.resolve(trimmed);
+      advanceDialogQueue();
     }
   };
 

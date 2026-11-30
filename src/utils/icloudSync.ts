@@ -44,53 +44,69 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(DB_STORE);
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('IndexedDB is blocked'));
   });
 }
 
 // Persist Directory Handle to IndexedDB
 export async function saveStoredDirectoryHandle(handle: FileSystemDirectoryHandle): Promise<void> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDB();
+    db = await openDB();
     const tx = db.transaction(DB_STORE, 'readwrite');
     tx.objectStore(DB_STORE).put(handle, DB_KEY);
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
     });
   } catch (err) {
     console.warn('Failed to save directory handle to IndexedDB:', err);
+  } finally {
+    db?.close();
   }
 }
 
 // Retrieve Stored Directory Handle from IndexedDB
 export async function getStoredDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDB();
+    db = await openDB();
     const tx = db.transaction(DB_STORE, 'readonly');
     const req = tx.objectStore(DB_STORE).get(DB_KEY);
-    return new Promise((resolve) => {
+    return await new Promise<FileSystemDirectoryHandle | null>((resolve) => {
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => resolve(null);
     });
   } catch {
     return null;
+  } finally {
+    db?.close();
   }
 }
 
 // Clear Stored Directory Handle
 export async function clearStoredDirectoryHandle(): Promise<void> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDB();
+    db = await openDB();
     const tx = db.transaction(DB_STORE, 'readwrite');
     tx.objectStore(DB_STORE).delete(DB_KEY);
-    return new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     });
   } catch {
     // Ignore error
+  } finally {
+    db?.close();
   }
 }
 
@@ -208,14 +224,24 @@ export async function listDirectoryTree(
           lowerName.endsWith('.log')
         ) {
           try {
-            const file = await (handle as FileSystemFileHandle).getFile();
+            const meta = handle as unknown as { size?: number; lastModified?: number };
+            let size: number;
+            let lastModified: number;
+            if (typeof meta.size === 'number' && typeof meta.lastModified === 'number') {
+              size = meta.size;
+              lastModified = meta.lastModified;
+            } else {
+              const file = await (handle as FileSystemFileHandle).getFile();
+              size = file.size;
+              lastModified = file.lastModified;
+            }
             nodes.push({
               name,
               path: nodePath,
               kind: 'file',
               handle: handle as FileSystemFileHandle,
-              size: file.size,
-              lastModified: file.lastModified,
+              size,
+              lastModified,
               mode: detectFileMode(name),
             });
           } catch (err) {
@@ -317,21 +343,27 @@ export async function createICloudFile(
   initialContent: string
 ): Promise<FileSystemFileHandle | null> {
   let writable: FileSystemWritableFileStream | undefined;
+  let created = false;
   try {
     validateEntryName(fileName);
     const hasPermission = await verifyPermission(targetDirHandle, true);
     if (!hasPermission) return null;
     await requireUnusedName(targetDirHandle, fileName);
     const fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
+    created = true;
     const handleWithCreate = fileHandle as unknown as {
       createWritable: () => Promise<FileSystemWritableFileStream>;
     };
     writable = await handleWithCreate.createWritable();
     await writable.write(initialContent);
     await writable.close();
+    writable = undefined;
     return fileHandle;
   } catch (err) {
     try { await writable?.abort(); } catch { /* The source of a failed rename remains intact. */ }
+    if (created) {
+      try { await targetDirHandle.removeEntry(fileName); } catch { /* Best-effort cleanup of empty file. */ }
+    }
     console.error('Error creating file in iCloud directory:', err);
     return null;
   }
@@ -377,11 +409,29 @@ export async function renameICloudEntry(
         : await parentDirHandle.getFileHandle(oldName);
       return { handle, name: newName };
     }
-    await requireUnusedName(parentDirHandle, newName);
+    const sourceHandle = isDirectory
+      ? await parentDirHandle.getDirectoryHandle(oldName)
+      : await parentDirHandle.getFileHandle(oldName);
+    let caseOnlySameEntry = false;
+    if (oldName.toLowerCase() === newName.toLowerCase()) {
+      try {
+        const existingTarget = isDirectory
+          ? await parentDirHandle.getDirectoryHandle(newName)
+          : await parentDirHandle.getFileHandle(newName);
+        if (await sourceHandle.isSameEntry(existingTarget)) {
+          caseOnlySameEntry = true;
+        }
+      } catch (error) {
+        if ((error as Error).name !== 'NotFoundError') throw error;
+      }
+    }
+    if (!caseOnlySameEntry) {
+      await requireUnusedName(parentDirHandle, newName);
+    }
 
     // Check if browser supports handle.move()
     if (isDirectory) {
-      const dirHandle = await parentDirHandle.getDirectoryHandle(oldName);
+      const dirHandle = sourceHandle as FileSystemDirectoryHandle;
       const handleWithMove = dirHandle as unknown as {
         move?: (name: string) => Promise<void>;
       };
@@ -390,7 +440,7 @@ export async function renameICloudEntry(
         return { handle: await parentDirHandle.getDirectoryHandle(newName), name: newName };
       }
     } else {
-      const fileHandle = await parentDirHandle.getFileHandle(oldName);
+      const fileHandle = sourceHandle as FileSystemFileHandle;
       const handleWithMove = fileHandle as unknown as {
         move?: (name: string) => Promise<void>;
       };
@@ -403,6 +453,8 @@ export async function renameICloudEntry(
           if ((error as Error).name !== 'NotSupportedError') throw error;
         }
       }
+
+      if (caseOnlySameEntry) return null;
 
       // Fallback for file renaming: copy content to new file and delete old
       const content = await readICloudFileContent(fileHandle);

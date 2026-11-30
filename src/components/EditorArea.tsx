@@ -20,6 +20,16 @@ interface EditorAreaProps {
   readOnly?: boolean;
 }
 
+const SUPPORTED_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+]);
+
 export const EditorArea: React.FC<EditorAreaProps> = ({
   content,
   onChange,
@@ -32,14 +42,31 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingReaders = useRef(new Set<FileReader>());
+  const noticeTimerRef = useRef<number | null>(null);
   const readOnlyRef = useRef(readOnly);
   const modeRef = useRef(mode);
   const [importNotice, setImportNotice] = useState('');
   readOnlyRef.current = readOnly;
   modeRef.current = mode;
+
+  const showImportNotice = useCallback((message: string) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setImportNotice(message);
+    if (message) {
+      noticeTimerRef.current = window.setTimeout(() => {
+        setImportNotice('');
+        noticeTimerRef.current = null;
+      }, 5000);
+    }
+  }, []);
+
   useEffect(() => () => {
     for (const reader of pendingReaders.current) reader.abort();
     pendingReaders.current.clear();
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
   }, []);
 
   // Compute language extension based on current document mode
@@ -101,11 +128,15 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
     const targetView = editorRef.current?.view;
     if (!targetView || readOnlyRef.current) return;
     if (!file.type.startsWith('image/')) {
-      setImportNotice('请使用“打开文件”导入文稿，当前内容已保留。');
+      showImportNotice('请使用“打开文件”导入文稿，当前内容已保留。');
+      return;
+    }
+    if (!SUPPORTED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      showImportNotice('离线预览仅支持 PNG、JPEG、GIF、WebP、AVIF、BMP、ICO 图片格式。');
       return;
     }
     if (mode === 'txt') {
-      setImportNotice('纯文本不支持插入图片，请切换到 Markdown 或 HTML 文稿。');
+      showImportNotice('纯文本不支持插入图片，请切换到 Markdown 或 HTML 文稿。');
       return;
     }
     const imageMarkup = (url: string) => {
@@ -119,14 +150,14 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
     const separatorBytes = placement === 'end' && targetView.state.doc.length ? 2 : 0;
     // Base64 expands binary images. Check before allocating the entire data URL.
     if (currentBytes + prefixBytes + 4 * Math.ceil(file.size / 3) + separatorBytes > MAX_DOCUMENT_BYTES) {
-      setImportNotice('插入图片后文稿将超过 2 MiB，请压缩图片后重试。');
+      showImportNotice('插入图片后文稿将超过 2 MiB，请压缩图片后重试。');
       return;
     }
-    setImportNotice('');
+    showImportNotice('');
     const reader = new FileReader();
     pendingReaders.current.add(reader);
     reader.onloadend = () => pendingReaders.current.delete(reader);
-    reader.onerror = () => setImportNotice('图片读取失败，请重试。');
+    reader.onerror = () => showImportNotice('图片读取失败，请重试。');
     reader.onload = () => {
       if (!pendingReaders.current.has(reader) || readOnlyRef.current || modeRef.current !== mode
         || editorRef.current?.view !== targetView || typeof reader.result !== 'string') return;
@@ -135,7 +166,7 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
       const insert = placement === 'end' && from ? `\n\n${markup}` : markup;
       // Recheck the latest text: typing and other image reads may have finished.
       if (utf8ByteLength(targetView.state.doc.toString()) + utf8ByteLength(insert) > MAX_DOCUMENT_BYTES) {
-        setImportNotice('插入图片后文稿将超过 2 MiB，当前内容已保留，请压缩图片后重试。');
+        showImportNotice('插入图片后文稿将超过 2 MiB，当前内容已保留，请压缩图片后重试。');
         return;
       }
       targetView.dispatch({ changes: { from, insert }, selection: { anchor: from + insert.length } });
@@ -143,9 +174,9 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
     try { reader.readAsDataURL(file); }
     catch {
       pendingReaders.current.delete(reader);
-      setImportNotice('图片读取失败，请重试。');
+      showImportNotice('图片读取失败，请重试。');
     }
-  }, [editorRef, mode]);
+  }, [editorRef, mode, showImportNotice]);
 
   const handleDrop = useCallback((event: React.DragEvent) => {
     const file = event.dataTransfer.files[0];
@@ -157,7 +188,10 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
 
   const handlePaste = useCallback((event: React.ClipboardEvent) => {
     if (readOnlyRef.current) return;
-    for (const item of Array.from(event.clipboardData.items)) {
+    const items = Array.from(event.clipboardData.items);
+    // macOS office apps place both text/plain and image/png on the clipboard; prefer plain text when present.
+    if (items.some((item) => item.type === 'text/plain')) return;
+    for (const item of items) {
       if (!item.type.startsWith('image/')) continue;
       event.preventDefault();
       event.stopPropagation();
@@ -208,8 +242,16 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
         className="h-full w-full font-mono text-sm"
       />
       {importNotice && (
-        <div role="status" className="absolute bottom-3 left-3 right-3 z-10 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow-sm dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-          {importNotice}
+        <div role="status" className="absolute bottom-3 left-3 right-3 z-10 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow-sm dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <span>{importNotice}</span>
+          <button
+            type="button"
+            onClick={() => showImportNotice('')}
+            className="shrink-0 rounded px-1.5 py-0.5 text-amber-800 hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+            aria-label="关闭提示"
+          >
+            ✕
+          </button>
         </div>
       )}
     </div>

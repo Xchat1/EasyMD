@@ -14,8 +14,8 @@ export const ICloudGuideModal: React.FC<ICloudGuideModalProps> = ({
 }) => {
   if (!isOpen) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <section role="dialog" aria-modal="true" aria-labelledby="workspace-title" className="w-full max-w-lg bg-white dark:bg-[#202022] rounded-2xl shadow-2xl border border-black/10 dark:border-white/10 overflow-hidden">
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+      <section onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="workspace-title" className="w-full max-w-lg bg-white dark:bg-[#202022] rounded-2xl shadow-2xl border border-black/10 dark:border-white/10 overflow-hidden">
         <header className="px-6 py-4 border-b border-black/5 dark:border-white/10 flex items-center justify-between">
           <h3 id="workspace-title" className="flex items-center gap-2 font-semibold text-gray-900 dark:text-gray-100"><FolderOpen size={18} />文稿保存位置</h3>
           <button onClick={onClose} aria-label="关闭" className="p-1 text-gray-500"><X size={18} /></button>

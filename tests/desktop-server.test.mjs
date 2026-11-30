@@ -182,3 +182,37 @@ test('entry and subtree depth limits also apply to mutations, not only listing',
   error(await c.call('rename', { path: 'source', newPath: `${nestedParent}/source`, expectedVersion: source.version }), 413, 'LIMIT_EXCEEDED');
   assert.equal(await fs.readFile(path.join(c.root, 'source/nested.md'), 'utf8'), 'preserve');
 });
+
+test('list skips symlinks, hardlinks and oversized files without breaking valid documents', async (t) => {
+  const c = await setup(t);
+  ok(await c.call('create', { path: 'valid.md', content: '# Valid' }));
+  const outside = path.join(c.directory, 'outside.md');
+  await fs.writeFile(outside, 'outside');
+  await fs.symlink(outside, path.join(c.root, 'link.md'));
+  await fs.link(outside, path.join(c.root, 'hard.md'));
+  await fs.writeFile(path.join(c.root, 'huge.md'), 'x'.repeat(LIMITS.maxFileBytes + 10));
+  const listed = ok(await c.call('list', { path: '' }));
+  assert.deepEqual(listed.entries.map((item) => item.name), ['valid.md']);
+});
+
+test('Finder metadata in .trash does not break trashList or restore', async (t) => {
+  const c = await setup(t);
+  const created = ok(await c.call('create', { path: 'note.md', content: '# Trash me' }));
+  const trashed = ok(await c.call('trash', { path: created.path, expectedVersion: created.version }));
+  await fs.writeFile(path.join(c.root, '.trash/.DS_Store'), 'finder');
+  await fs.writeFile(path.join(c.root, '.trash', trashed.trashId, '.DS_Store'), 'finder');
+  const trash = ok(await c.call('trashList'));
+  assert.equal(trash.entries.length, 1);
+  assert.equal(trash.entries[0].trashId, trashed.trashId);
+  const restored = ok(await c.call('restore', { trashId: trashed.trashId }));
+  assert.equal(restored.path, 'note.md');
+  assert.equal(ok(await c.call('read', { path: 'note.md' })).content, '# Trash me');
+});
+
+test('case-only rename succeeds on case-insensitive filesystems', async (t) => {
+  const c = await setup(t);
+  const created = ok(await c.call('create', { path: 'Notes.md', content: '# Case' }));
+  const renamed = ok(await c.call('rename', { path: 'Notes.md', newPath: 'notes.md', expectedVersion: created.version }));
+  assert.equal(renamed.name, 'notes.md');
+  assert.equal(ok(await c.call('read', { path: 'notes.md' })).content, '# Case');
+});

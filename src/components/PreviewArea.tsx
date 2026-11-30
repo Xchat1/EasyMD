@@ -121,12 +121,19 @@ ${content}
         pre.classList.add('group');
 
         btn.onclick = () => {
-          const code = pre.querySelector('code')?.innerText || pre.innerText;
+          let code = pre.querySelector('code')?.innerText;
+          if (code === undefined) {
+            const clone = pre.cloneNode(true) as HTMLElement;
+            clone.querySelectorAll('.code-copy-btn').forEach((el) => el.remove());
+            code = clone.innerText;
+          }
           navigator.clipboard.writeText(code).then(() => {
             btn.innerHTML = '<span class="text-emerald-500 font-bold">已复制!</span>';
             setTimeout(() => {
               btn.innerHTML = '<span>复制</span>';
             }, 2000);
+          }).catch(() => {
+            toast.error('复制失败，请检查剪贴板权限');
           });
         };
 
@@ -182,7 +189,7 @@ ${content}
       className="w-full h-full flex flex-col bg-[#fafafc] dark:bg-[#18181a] relative overflow-hidden text-gray-900 dark:text-gray-100"
     >
       {mode !== 'txt' && (
-        <div className="min-h-9 px-4 py-1.5 flex items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] bg-white/70 dark:bg-[#202022]/70 text-xs flex-shrink-0">
+        <div className="print-hide min-h-9 px-4 py-1.5 flex items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] bg-white/70 dark:bg-[#202022]/70 text-xs flex-shrink-0">
           <span className={`flex items-center gap-1.5 ${allowNetwork ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
             {allowNetwork ? <Globe size={13} /> : <ShieldCheck size={13} />}
             {allowNetwork ? '此文稿已允许联网' : mode === 'h5' ? '外部资源与脚本已阻止' : '外部资源已阻止'}
@@ -195,7 +202,7 @@ ${content}
       )}
       {/* H5 Mode Device Switcher Bar */}
       {mode === 'h5' && (
-        <div className="h-10 px-4 bg-white/70 dark:bg-[#202022]/70 backdrop-blur-md border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between z-10 select-none">
+        <div className="print-hide h-10 flex-shrink-0 px-4 bg-white/70 dark:bg-[#202022]/70 backdrop-blur-md border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar whitespace-nowrap z-10 select-none">
           <div className="flex items-center space-x-1.5">
             <span className="text-xs text-gray-500 dark:text-gray-400 font-medium mr-1">设备视口:</span>
             <button
@@ -272,13 +279,15 @@ ${content}
 
         {mode === 'h5' && (
           <div
-            className={`w-full h-full flex items-center justify-center overflow-auto mac-scrollbar ${
+            className={`w-full h-full flex overflow-auto mac-scrollbar ${
               device !== 'responsive' ? 'p-8 bg-[#e9e9eb] dark:bg-[#121213]' : ''
             }`}
           >
             <div
               style={getDeviceStyle()}
-              className="relative overflow-hidden transition-all duration-300 flex flex-col bg-white"
+              className={`relative overflow-hidden transition-all duration-300 flex flex-col bg-white ${
+                device !== 'responsive' ? 'm-auto flex-shrink-0' : ''
+              }`}
             >
               {/* iPhone Notch Decoration if mobile */}
               {device === 'iphone' && (
@@ -311,9 +320,12 @@ ${content}
               <span>纯文本预览 (只读视图)</span>
               <button
                 onClick={() => {
-                  navigator.clipboard.writeText(content);
-                  setCopiedCodeIndex(999);
-                  setTimeout(() => setCopiedCodeIndex(null), 2000);
+                  navigator.clipboard.writeText(content).then(() => {
+                    setCopiedCodeIndex(999);
+                    setTimeout(() => setCopiedCodeIndex(null), 2000);
+                  }).catch(() => {
+                    toast.error('复制失败，请检查剪贴板权限');
+                  });
                 }}
                 className="flex items-center space-x-1 px-2.5 py-1 rounded bg-black/5 dark:bg-white/10 hover:bg-black/10 transition-colors"
               >

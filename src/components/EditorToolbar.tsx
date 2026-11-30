@@ -156,8 +156,9 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
             <button
               onClick={() =>
                 onInsertText(
-                  '```mermaid\nflowchart TD\n    A[开始] --> B{判断分支}\n    B -->|是| C[执行流程]\n    B -->|否| D[结束]\n',
-                  '```\n'
+                  '\n```mermaid\n',
+                  '\n```\n',
+                  'flowchart TD\n    A[开始] --> B{判断分支}\n    B -->|是| C[执行流程]\n    B -->|否| D[结束]'
                 )
               }
               className="flex items-center space-x-1 px-1.5 py-0.5 rounded text-xs hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400 font-medium"

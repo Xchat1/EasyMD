@@ -94,9 +94,12 @@ export async function saveFileWithPicker(
   mimeType: string = 'text/plain'
 ): Promise<boolean> {
   if ('showSaveFilePicker' in window) {
+    let handle: FileSystemFileHandle | undefined;
     try {
-      const extension = suggestedName.includes('.') ? suggestedName.split('.').pop() : 'txt';
-      const handle = await (window as unknown as {
+      const baseMime = mimeType.split(';')[0].trim() || 'text/plain';
+      const rawExt = suggestedName.includes('.') ? suggestedName.split('.').pop() || '' : '';
+      const extension = /^[a-z0-9]{1,10}$/i.test(rawExt) ? rawExt.toLowerCase() : 'txt';
+      handle = await (window as unknown as {
         showSaveFilePicker: (options: unknown) => Promise<FileSystemFileHandle>;
       }).showSaveFilePicker({
         suggestedName,
@@ -104,23 +107,32 @@ export async function saveFileWithPicker(
           {
             description: '文档文件',
             accept: {
-              [mimeType]: [`.${extension}`],
+              [baseMime]: [`.${extension}`],
             },
           },
         ],
       });
-
-      const writable = await (handle as unknown as {
-        createWritable: () => Promise<FileSystemWritableFileStream>;
-      }).createWritable();
-      await writable.write(content);
-      await writable.close();
-      return true;
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
         return false;
       }
       console.warn('showSaveFilePicker failed, falling back to download:', err);
+    }
+
+    if (handle) {
+      let writable: FileSystemWritableFileStream | undefined;
+      try {
+        writable = await (handle as unknown as {
+          createWritable: () => Promise<FileSystemWritableFileStream>;
+        }).createWritable();
+        await writable.write(content);
+        await writable.close();
+        writable = undefined;
+        return true;
+      } catch (err) {
+        try { await writable?.abort(); } catch { /* Keep the original write error. */ }
+        throw err;
+      }
     }
   }
 
@@ -223,6 +235,8 @@ export function generateStandaloneHtml(title: string, bodyContent: string, isH5M
     th, td {
       border: 1px solid #e5e7eb;
       padding: 10px 14px;
+    }
+    th:not([align]), td:not([align]) {
       text-align: left;
     }
     th {
@@ -275,7 +289,12 @@ async function renderDocumentBody(content: string, mode: DocMode, allowNetwork =
   container.innerHTML = await renderMarkdown(content, allowNetwork);
   for (const node of container.querySelectorAll<HTMLElement>('.mermaid')) {
     const source = readMermaidSource(node);
-    node.innerHTML = await renderMermaidSvg(source, false, allowNetwork);
+    try {
+      node.innerHTML = await renderMermaidSvg(source, false, allowNetwork);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Mermaid 图表渲染失败';
+      node.innerHTML = `<pre class="plain-text">${escapeHtml(message)}\n\n${escapeHtml(source)}</pre>`;
+    }
     node.removeAttribute('data-source');
     node.removeAttribute('data-source-encoding');
   }
@@ -303,7 +322,7 @@ export async function printDocument(title: string, content: string, mode: DocMod
   const html = await exportDocumentHtml(title, content, mode, allowNetwork);
   if (signal?.aborted) throw new DOMException('此文稿的联网授权已撤销', 'AbortError');
   const token = crypto.randomUUID();
-  const parsed = new DOMParser().parseFromString(createPreviewDocument(html, allowNetwork, token), 'text/html');
+  const parsed = new DOMParser().parseFromString(createPreviewDocument(html, allowNetwork, token, true), 'text/html');
   const printScript = parsed.createElement('script');
   printScript.setAttribute('nonce', token);
   printScript.textContent = `

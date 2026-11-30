@@ -110,12 +110,17 @@ export const MacTitleBar: React.FC<MacTitleBarProps> = ({
 
   const handleInstallClick = async () => {
     if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        toast.success('正在安装 EasyMD 到您的 Mac...');
+      try {
+        await deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          toast.success('正在安装 EasyMD 到您的 Mac...');
+        }
+      } catch (err) {
+        console.warn('PWA install prompt failed:', err);
+      } finally {
+        setDeferredPrompt(null);
       }
-      setDeferredPrompt(null);
     } else {
       await confirm({
         title: '安装 EasyMD',
@@ -140,9 +145,9 @@ export const MacTitleBar: React.FC<MacTitleBarProps> = ({
   }, []);
 
   return (
-    <header className="h-12 border-b border-black/[0.08] dark:border-white/[0.1] bg-[#f6f6f7]/90 dark:bg-[#202022]/90 backdrop-blur-xl flex items-center justify-between px-3.5 select-none z-30 transition-colors relative">
+    <header className="h-12 border-b border-black/[0.08] dark:border-white/[0.1] bg-[#f6f6f7]/90 dark:bg-[#202022]/90 backdrop-blur-xl flex items-center justify-between gap-2 px-3.5 select-none z-30 transition-colors relative overflow-x-auto no-scrollbar">
       {/* Native window controls belong to macOS/Chrome, not the document toolbar. */}
-      <div className="flex items-center space-x-2 w-32 flex-shrink-0">
+      <div className="flex items-center space-x-2 w-auto sm:w-28 md:w-32 flex-shrink-0">
         <button
           onClick={() => setIsSidebarOpen((prev) => !prev)}
           title="切换侧边栏目录 (⌘+\)"
@@ -158,7 +163,7 @@ export const MacTitleBar: React.FC<MacTitleBarProps> = ({
       </div>
 
       {/* Center: Title input & Mode Switcher */}
-      <div className="flex items-center space-x-3 max-w-[460px] flex-1 justify-center">
+      <div className="flex items-center space-x-2 sm:space-x-3 max-w-[460px] flex-1 min-w-0 justify-center">
         {/* Mode Segmented Control */}
         <div className="flex bg-black/[0.06] dark:bg-white/[0.08] p-0.5 rounded-lg border border-black/[0.04] dark:border-white/[0.05]">
           <button

@@ -51,6 +51,7 @@ interface DirectoryTreeProps {
   // Local data
   folders?: LocalFolderNode[];
   documents?: LocalDocNode[];
+  canDeleteLastLocalDoc?: boolean;
   currentDocId?: string;
   onSelectDoc?: (id: string) => void;
   onDeleteDoc?: (id: string) => void;
@@ -78,6 +79,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
   folders = [],
   documents = [],
+  canDeleteLastLocalDoc = false,
   currentDocId,
   onSelectDoc,
   onDeleteDoc,
@@ -171,6 +173,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                     value={renameValue}
                     onChange={(e) => setRenameValue(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === 'Enter') {
                         if (parentHandle && onRenameICloudEntry) {
                           onRenameICloudEntry(parentHandle, node.name, renameValue.trim(), true);
@@ -301,6 +304,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   value={renameValue}
                   onChange={(e) => setRenameValue(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === 'Enter') {
                       if (parentHandle && onRenameICloudEntry) {
                         onRenameICloudEntry(parentHandle, node.name, renameValue.trim(), false);
@@ -379,8 +383,16 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   };
 
   // --- RENDER LOCAL FOLDERS & DOCUMENTS TREE ---
+  const localFolderMatches = (folder: LocalFolderNode, q: string): boolean => {
+    if (folder.name.toLowerCase().includes(q)) return true;
+    if (documents.some((d) => d.folderId === folder.id && d.title.toLowerCase().includes(q))) return true;
+    return folders.some((f) => f.parentId === folder.id && localFolderMatches(f, q));
+  };
+
   const renderLocalFolder = (folder: LocalFolderNode, level: number = 0) => {
-    const isExpanded = !!searchQuery.trim() || folder.isExpanded !== false;
+    const query = searchQuery.trim().toLowerCase();
+    if (query && !localFolderMatches(folder, query)) return null;
+    const isExpanded = !!query || folder.isExpanded !== false;
     const isRenaming = renamingId === `folder-${folder.id}`;
 
     // Child documents
@@ -413,6 +425,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                   value={renameValue}
                   onChange={(e) => setRenameValue(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === 'Enter') {
                       if (onRenameFolder) onRenameFolder(folder.id, renameValue.trim());
                       cancelRename();
@@ -533,6 +546,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === 'Enter') {
                     if (onRenameDoc) onRenameDoc(doc.id, renameValue.trim());
                     cancelRename();
@@ -579,7 +593,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             >
               <Edit2 size={11} />
             </button>
-            {documents.length > 1 && (
+            {(documents.length > 1 || canDeleteLastLocalDoc) && (
               <button
                 onClick={async () => {
                   const ok = await confirm({

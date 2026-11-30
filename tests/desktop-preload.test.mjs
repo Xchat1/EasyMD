@@ -394,3 +394,13 @@ test('shutdown errors cannot escape the click handler, and preview preload expos
   new vm.Script(previewPreload, { filename: 'desktop/preview-preload.cjs' }).runInNewContext({});
   assert.equal(previewPreload.trim(), "'use strict';");
 });
+
+test('onOpenFile keeps readiness active until the last subscriber unsubscribes', () => {
+  const app = harness();
+  const offFirst = app.bridges[0].api.onOpenFile(() => {});
+  const offSecond = app.bridges[0].api.onOpenFile(() => {});
+  offFirst();
+  assert.deepEqual(app.asyncCalls.filter(([channel]) => channel === 'easymd:open-files-not-ready'), []);
+  offSecond();
+  assert.deepEqual(app.asyncCalls.filter(([channel]) => channel === 'easymd:open-files-not-ready'), [['easymd:open-files-not-ready']]);
+});

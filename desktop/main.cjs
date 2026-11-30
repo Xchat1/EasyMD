@@ -17,7 +17,7 @@ fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
 app.setPath('userData', profile);
 app.enableSandbox();
 
-let mainWindow, workspace, policy, desktopSession;
+let mainWindow, creatingWindow, workspace, policy, desktopSession;
 let quitting = false, closing = false, previewDeadline = 0;
 const previews = new Set();
 const appDirectory = app.getAppPath();
@@ -85,7 +85,7 @@ async function openFromNativeMenu() {
 
 function trustedSender(event) {
   return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents
-    && event.senderFrame === event.sender.mainFrame
+    && !!event.senderFrame && event.senderFrame === event.sender.mainFrame
     && policy.isAppNavigation({ url: event.senderFrame.url, isMainFrame: true });
 }
 
@@ -124,40 +124,49 @@ function protectWindow(window, main = false) {
     protectWindow(child);
     child.on('closed', () => previews.delete(child));
   });
-  contents.on('will-prevent-unload', event => {
-    const response = dialog.showMessageBoxSync(window, {
-      type: 'warning', title: '文稿还有未保存的修改',
-      message: '请先保留草稿或导出备份，再关闭 EasyMD。',
-      buttons: ['返回文稿', '仍然关闭'], defaultId: 0, cancelId: 0,
+  if (main) {
+    contents.on('will-prevent-unload', event => {
+      const response = dialog.showMessageBoxSync(window, {
+        type: 'warning', title: '文稿还有未保存的修改',
+        message: '请先保留草稿或导出备份，再关闭 EasyMD。',
+        buttons: ['返回文稿', '仍然关闭'], defaultId: 0, cancelId: 0,
+      });
+      if (response === 1) event.preventDefault();
+      else quitting = false;
     });
-    if (response === 1) event.preventDefault();
-  });
+  }
 }
 
 async function createWindow() {
+  if (creatingWindow) return creatingWindow;
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show(); mainWindow.focus(); return mainWindow;
+    if (!smokeTest) { mainWindow.show(); mainWindow.focus(); }
+    return mainWindow;
   }
-  openDocuments.clearReady();
-  const window = new BrowserWindow({
-    title: 'EasyMD', width: 1440, height: 960, minWidth: 900, minHeight: 600,
-    show: false, backgroundColor: '#f6f6f7',
-    webPreferences: { ...SECURE_WEB_PREFERENCES, session: desktopSession,
-      backgroundThrottling: !smokeTest,
-      preload: path.join(appDirectory, 'desktop/preload.cjs') },
-  });
-  mainWindow = window;
-  window.webContents.setUserAgent(`${window.webContents.getUserAgent()} EasyMDDesktop/${app.getVersion()}`);
-  protectWindow(window, true);
-  window.on('closed', () => {
+  creatingWindow = (async () => {
     openDocuments.clearReady();
-    for (const child of previews) if (!child.isDestroyed()) child.destroy();
-    previews.clear(); mainWindow = null;
-  });
-  await window.loadURL(workspace.origin);
-  if (!smokeTest) window.show();
-  return window;
+    const window = new BrowserWindow({
+      title: 'EasyMD', width: 1440, height: 960, minWidth: 900, minHeight: 600,
+      show: false, backgroundColor: '#f6f6f7',
+      webPreferences: { ...SECURE_WEB_PREFERENCES, session: desktopSession,
+        backgroundThrottling: !smokeTest,
+        preload: path.join(appDirectory, 'desktop/preload.cjs') },
+    });
+    mainWindow = window;
+    window.webContents.setUserAgent(`${window.webContents.getUserAgent()} EasyMDDesktop/${app.getVersion()}`);
+    protectWindow(window, true);
+    window.on('closed', () => {
+      openDocuments.clearReady();
+      for (const child of previews) if (!child.isDestroyed()) child.destroy();
+      previews.clear(); mainWindow = null;
+    });
+    await window.loadURL(workspace.origin);
+    if (!smokeTest && !window.isDestroyed()) window.show();
+    return window;
+  })();
+  try { return await creatingWindow; }
+  finally { creatingWindow = null; }
 }
 
 function configureSession() {
@@ -195,7 +204,15 @@ function configureSession() {
 function installMenu() {
   const command = key => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    void mainWindow.webContents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},metaKey:true,bubbles:true}));`, true);
+    void mainWindow.webContents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},metaKey:true,bubbles:true}));`, true).catch(() => {});
+  };
+  const printFocused = () => {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && !focused.isDestroyed() && previews.has(focused)) {
+      focused.webContents.print({});
+      return;
+    }
+    command('p');
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'EasyMD', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
@@ -203,7 +220,7 @@ function installMenu() {
       { label: '新建文稿', accelerator: 'CmdOrCtrl+N', click: () => command('n') },
       { label: '打开文件…', accelerator: 'CmdOrCtrl+O', click: () => { void openFromNativeMenu(); } },
       { label: '导出与分享…', accelerator: 'CmdOrCtrl+S', click: () => command('s') },
-      { label: '打印…', accelerator: 'CmdOrCtrl+P', click: () => command('p') },
+      { label: '打印…', accelerator: 'CmdOrCtrl+P', click: printFocused },
       { type: 'separator' }, { label: '在访达中显示文稿目录', click: () => shell.showItemInFolder(workspace.root) }, { role: 'close' },
     ] },
     { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
@@ -263,7 +280,7 @@ async function start() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); } });
-  app.on('activate', () => { if (workspace && !quitting) void createWindow(); });
+  app.on('activate', () => { if (workspace && !quitting) void createWindow().catch(() => {}); });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { quitting = true; });
   app.on('will-quit', event => {

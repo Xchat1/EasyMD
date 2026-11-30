@@ -43,16 +43,23 @@ code {
   header,
   footer,
   aside,
+  .print-hide,
   .code-copy-btn,
-  #work-container > div:first-child,
   .cm-editor {
     display: none !important;
   }
 
   body,
   #root,
+  #root > div,
+  #root > div > div,
   main,
-  #work-container {
+  #work-container,
+  #work-container > div,
+  #work-container > div > div {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
     background: #ffffff !important;
     color: #000000 !important;
     height: auto !important;

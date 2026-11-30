@@ -19,6 +19,12 @@ globalThis.fetch = async (url, options) => {
   assert.equal(options.headers['X-EasyMD-Token'], 'session-token');
   const body = JSON.parse(options.body);
   const existing = files.get(body.path);
+  if (body.operation === 'mkdir') {
+    if (existing) return response({ error: { code: 'CONFLICT', message: '目标名称已经存在。' } }, 409);
+    const dir = { name: body.path.split('/').at(-1), path: body.path, kind: 'directory', version: String(++counter), lastModified: counter, size: 0 };
+    files.set(body.path, dir);
+    return response(dir);
+  }
   if (body.operation === 'create') {
     if (existing) return response({ error: { code: 'CONFLICT', message: '目标名称已经存在。' } }, 409);
     put(body.path, body.content); return response(files.get(body.path));
@@ -96,6 +102,25 @@ test('file adapter passes its read version so a concurrent disk edit cannot be o
   const writer = await handle.createWritable(); await writer.write('my draft');
   await assert.rejects(writer.close(), /磁盘已经改变/);
   assert.equal(files.get('note.md').content, 'other application');
+});
+
+test('migration sanitizes leading whitespace and dots without creating hidden files or crashing', async () => {
+  files = new Map(); store.clear();
+  const { root } = await connectDesktopWorkspace();
+  const tricky = [
+    draft({ id: 'dot-title', title: ' .notes.md', content: 'body 1', folderId: 'folder-dot' }),
+    draft({ id: 'dotdot-title', title: ' .. ', content: 'body 2', folderId: 'folder-dotdot' }),
+  ];
+  const folders = [
+    { id: 'folder-dot', name: ' . ', isExpanded: true, createdAt: 1 },
+    { id: 'folder-dotdot', name: ' .. ', isExpanded: true, createdAt: 1 },
+  ];
+  const restored = await restoreDesktopDocuments(root, workspaceId, tricky, folders);
+  assert.equal(restored.length, 2);
+  for (const doc of restored) {
+    assert.equal(doc.isICloudFile, true);
+    assert.ok(doc.path && !doc.path.split('/').some((part) => part.startsWith('.')), doc.path);
+  }
 });
 
 test('an unexpected root change cannot silently rebind old document handles', async () => {

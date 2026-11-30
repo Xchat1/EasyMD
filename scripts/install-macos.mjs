@@ -49,10 +49,17 @@ try { previous = await fs.readFile(agentFile); } catch (error) { if (error.code 
 let wasLoaded = false;
 try { execFileSync('/bin/launchctl', ['print', target], { stdio: 'ignore' }); wasLoaded = true; } catch { /* first installation */ }
 if (previous) await fs.writeFile(`${agentFile}.backup-${Date.now()}`, previous, { flag: 'wx', mode: 0o600 });
-if (wasLoaded) execFileSync('/bin/launchctl', ['bootout', target], { stdio: 'pipe' });
+if (wasLoaded) {
+  execFileSync('/bin/launchctl', ['bootout', target], { stdio: 'pipe' });
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try { execFileSync('/bin/launchctl', ['print', target], { stdio: 'ignore' }); }
+    catch { break; }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
 let started = false;
+const temporary = `${agentFile}.${randomUUID()}.tmp`;
 try {
-  const temporary = `${agentFile}.${randomUUID()}.tmp`;
   await fs.writeFile(temporary, plist, { flag: 'wx', mode: 0o600 });
   execFileSync('/usr/bin/plutil', ['-lint', temporary], { stdio: 'pipe' });
   await fs.rename(temporary, agentFile);
@@ -76,11 +83,13 @@ try {
   }
   if (!healthy) throw new Error(`本机文稿服务未通过启动检查，请检查 5173 端口、文稿目录权限和 ${path.join(support, 'service-error.log')}`);
 } catch (error) {
+  await fs.unlink(temporary).catch(() => {});
   if (started) { try { execFileSync('/bin/launchctl', ['bootout', target], { stdio: 'pipe' }); } catch { /* job may already have exited */ } }
   if (previous) {
     await fs.writeFile(agentFile, previous, { mode: 0o600 });
     if (wasLoaded) { try { execFileSync('/bin/launchctl', ['bootstrap', domain, agentFile], { stdio: 'pipe' }); } catch { /* retained backup supports manual recovery */ } }
   } else await fs.unlink(agentFile).catch((failure) => { if (failure.code !== 'ENOENT') throw failure; });
+  await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
   throw error;
 }
 console.log(JSON.stringify({ installed: true, directory: root, origin: 'http://127.0.0.1:5173', release: staging, launchAgent: agentFile }, null, 2));

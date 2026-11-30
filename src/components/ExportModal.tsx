@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Download,
@@ -42,6 +42,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 }) => {
   const { toast } = useDialog();
   const [successAction, setSuccessAction] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+  }, []);
 
   if (!isOpen) return null;
 
@@ -54,9 +59,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const baseName = title.replace(/\.[^/.]+$/, '') || 'EasyMD-文档';
 
   const showSuccessFeedback = (actionKey: string) => {
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
     setSuccessAction(actionKey);
-    setTimeout(() => {
+    feedbackTimerRef.current = window.setTimeout(() => {
       setSuccessAction(null);
+      feedbackTimerRef.current = null;
     }, 2000);
   };
 

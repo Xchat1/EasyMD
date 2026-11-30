@@ -177,12 +177,83 @@
 .dark .easymd-preview pre {
   background-color: #1e1e24;
   border-color: rgba(255, 255, 255, 0.08);
+  color: #e6edf3;
 }
 .easymd-preview pre code {
   font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
   background: transparent !important;
   padding: 0 !important;
   font-size: 1em !important;
+}
+/* GitHub Dark syntax highlighting overrides for dark mode */
+.dark .easymd-preview .hljs {
+  color: #e6edf3;
+  background: transparent;
+}
+.dark .easymd-preview .hljs-doctag,
+.dark .easymd-preview .hljs-keyword,
+.dark .easymd-preview .hljs-meta .hljs-keyword,
+.dark .easymd-preview .hljs-template-tag,
+.dark .easymd-preview .hljs-template-variable,
+.dark .easymd-preview .hljs-type,
+.dark .easymd-preview .hljs-variable.language_ {
+  color: #ff7b72;
+}
+.dark .easymd-preview .hljs-title,
+.dark .easymd-preview .hljs-title.class_,
+.dark .easymd-preview .hljs-title.class_.inherited__,
+.dark .easymd-preview .hljs-title.function_ {
+  color: #d2a8ff;
+}
+.dark .easymd-preview .hljs-attr,
+.dark .easymd-preview .hljs-attribute,
+.dark .easymd-preview .hljs-literal,
+.dark .easymd-preview .hljs-meta,
+.dark .easymd-preview .hljs-number,
+.dark .easymd-preview .hljs-operator,
+.dark .easymd-preview .hljs-variable,
+.dark .easymd-preview .hljs-selector-attr,
+.dark .easymd-preview .hljs-selector-class,
+.dark .easymd-preview .hljs-selector-id {
+  color: #79c0ff;
+}
+.dark .easymd-preview .hljs-regexp,
+.dark .easymd-preview .hljs-string,
+.dark .easymd-preview .hljs-meta .hljs-string {
+  color: #a5d6ff;
+}
+.dark .easymd-preview .hljs-built_in,
+.dark .easymd-preview .hljs-symbol {
+  color: #ffa657;
+}
+.dark .easymd-preview .hljs-comment,
+.dark .easymd-preview .hljs-code,
+.dark .easymd-preview .hljs-formula {
+  color: #8b949e;
+}
+.dark .easymd-preview .hljs-name,
+.dark .easymd-preview .hljs-quote,
+.dark .easymd-preview .hljs-selector-tag,
+.dark .easymd-preview .hljs-selector-pseudo {
+  color: #7ee787;
+}
+.dark .easymd-preview .hljs-subst {
+  color: #e6edf3;
+}
+.dark .easymd-preview .hljs-section {
+  color: #79c0ff;
+  font-weight: bold;
+}
+.dark .easymd-preview .hljs-bullet {
+  color: #f2cc60;
+}
+.dark .easymd-preview .hljs-addition {
+  color: #aff5b4;
+  background-color: #033a16;
+}
+.dark .easymd-preview .hljs-deletion {
+  color: #ffdcd7;
+  background-color: #67060c;
 }
 
 /* Tables */
@@ -204,6 +275,9 @@
   padding: 10px 16px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
   border-right: 1px solid rgba(0, 0, 0, 0.06);
+}
+.easymd-preview th:not([align]),
+.easymd-preview td:not([align]) {
   text-align: left;
 }
 .dark .easymd-preview th,

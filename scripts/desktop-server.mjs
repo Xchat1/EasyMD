@@ -64,7 +64,7 @@ async function validatePath(root, relative, { missingLeaf = false } = {}) {
 async function readRegular(filename, maxBytes = LIMITS.maxFileBytes) {
   let handle;
   try {
-    handle = await fs.open(filename, constants.O_RDONLY | NOFOLLOW);
+    handle = await fs.open(filename, constants.O_RDONLY | NOFOLLOW | (constants.O_NONBLOCK || 0));
     const before = await handle.stat();
     safeStat(before);
     if (!before.isFile()) fail(409, 'TYPE_MISMATCH', '此路径不是文稿。');
@@ -157,8 +157,15 @@ async function moveWithoutReplacing(source, destination, isDirectory) {
     try {
       const current = await fs.lstat(source);
       if (current.ino !== original.ino || current.dev !== original.dev) fail(409, 'CONFLICT', '原文件已发生变化。');
+    } catch (error) { await fs.unlink(destination).catch(() => {}); throw error; }
+    try {
       await fs.unlink(source);
-    } catch (error) { await fs.unlink(destination); throw error; }
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        await fs.unlink(destination).catch(() => {});
+        throw error;
+      }
+    }
     return;
   }
   // Reserve a previously unused destination before renaming a directory.
@@ -240,7 +247,7 @@ export async function createDesktopServer({ root = path.join(os.homedir(), 'Docu
       if (original.isFile()) { requireDocumentName(relative); await readRegular(path.join(item, 'entry')); }
       else await validateTree(item, 'entry', relative);
       await moveWithoutReplacing(path.join(item, 'entry'), target.filename, original.isDirectory());
-      await fs.unlink(path.join(item, 'metadata.json')); await fs.rmdir(item);
+      await fs.rm(item, { recursive: true, force: true });
       return entry(directory, relative);
     }
     if (operation === 'trashList') {
@@ -248,7 +255,13 @@ export async function createDesktopServer({ root = path.join(os.homedir(), 'Docu
       const ids = await fs.readdir(trash);
       if (ids.length > LIMITS.maxEntries) fail(413, 'LIMIT_EXCEEDED', '回收站条目过多。');
       const entries = [];
-      for (const id of ids) { const { metadata } = await trashItem(id); entries.push({ trashId: id, ...metadata }); }
+      for (const id of ids) {
+        if (id.startsWith('.')) continue;
+        try {
+          const { metadata } = await trashItem(id);
+          entries.push({ trashId: id, ...metadata });
+        } catch { /* ignore stray non-trash entries such as Finder metadata */ }
+      }
       return { entries };
     }
     const relative = documentPath(body.path, { allowRoot: ['list', 'stat'].includes(operation) });
@@ -262,12 +275,23 @@ export async function createDesktopServer({ root = path.join(os.homedir(), 'Docu
       let totalBytes = 0;
       for (const name of names.sort()) {
         if (name.startsWith('.')) continue;
-        const child = documentPath(relative ? `${relative}/${name}` : name);
-        const checked = await validatePath(directory, child);
+        let child;
+        try {
+          child = documentPath(relative ? `${relative}/${name}` : name);
+        } catch { continue; }
+        let checked;
+        try {
+          checked = await validatePath(directory, child);
+        } catch { continue; }
         if (checked.stat.isDirectory() || EXTENSIONS.has(path.extname(name).toLowerCase())) {
+          if (checked.stat.isFile() && checked.stat.size > LIMITS.maxFileBytes) continue;
           totalBytes += checked.stat.isFile() ? checked.stat.size : 0;
           if (totalBytes > LIMITS.maxListingBytes) fail(413, 'LIMIT_EXCEEDED', '文件夹文稿总大小超过列表读取限制。');
-          entries.push(await entry(directory, child));
+          try {
+            entries.push(await entry(directory, child));
+          } catch (error) {
+            if (error instanceof ApiError && error.code === 'LIMIT_EXCEEDED') throw error;
+          }
         }
       }
       return { path: relative, entries };
@@ -296,11 +320,16 @@ export async function createDesktopServer({ root = path.join(os.homedir(), 'Docu
       if (destination.startsWith(`${relative}/`)) fail(400, 'BAD_REQUEST', '不能将文件夹移入其自身。');
       if (original.kind === 'file') requireDocumentName(destination);
       const target = await validatePath(directory, destination, { missingLeaf: true });
-      if (target.stat) fail(409, 'CONFLICT', '目标名称已经存在。');
+      const caseOnlyRename = !!target.stat
+        && target.stat.ino === source.stat.ino && target.stat.dev === source.stat.dev
+        && destination.toLowerCase() === relative.toLowerCase()
+        && path.dirname(target.filename) === path.dirname(source.filename);
+      if (target.stat && !caseOnlyRename) fail(409, 'CONFLICT', '目标名称已经存在。');
       await validateTree(directory, relative, destination);
       if (path.dirname(target.filename) !== path.dirname(source.filename)) await requireDirectoryRoom(path.dirname(target.filename));
       requireVersion(await entry(directory, relative), body.expectedVersion);
-      await moveWithoutReplacing(source.filename, target.filename, original.kind === 'directory');
+      if (caseOnlyRename) await fs.rename(source.filename, target.filename);
+      else await moveWithoutReplacing(source.filename, target.filename, original.kind === 'directory');
       return entry(directory, destination);
     }
     await validateTree(directory, relative);
@@ -366,7 +395,13 @@ export async function createDesktopServer({ root = path.join(os.homedir(), 'Docu
   server.keepAliveTimeout = 5_000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
-  return { server, origin, root: directory, workspaceId, close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) };
+  return {
+    server, origin, root: directory, workspaceId,
+    close: () => new Promise((resolve, reject) => {
+      server.closeIdleConnections?.();
+      server.close((error) => error ? reject(error) : resolve());
+    }),
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -378,6 +413,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const app = await createDesktopServer(options);
   console.log(`EasyMD: ${app.origin}\nDocuments: ${app.root}`);
-  const shutdown = () => app.close().then(() => process.exit(0));
+  const shutdown = () => {
+    app.server.closeAllConnections?.();
+    app.close().then(() => process.exit(0), () => process.exit(1));
+  };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
 }

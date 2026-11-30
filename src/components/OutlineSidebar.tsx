@@ -100,7 +100,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
     return () => window.removeEventListener('click', handleDocumentClick);
   }, [isSortDropdownOpen]);
 
-  // Sorted documents
+  // Sorted documents (local browser drafts)
   const sortedDocs = useMemo(() => {
     const list = documents.filter((doc) => !doc.isICloudFile || !doc.fileHandle);
     if (sortBy === 'name') {
@@ -113,6 +113,26 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
     return list;
   }, [documents, sortBy]);
 
+  // Sorted fixed-directory tree (applies sortBy recursively)
+  const sortedICloudTree = useMemo(() => {
+    const sortNodes = (nodes: ICloudNode[]): ICloudNode[] => {
+      const copy = nodes.map((node) =>
+        node.kind === 'directory' && node.children
+          ? { ...node, children: sortNodes(node.children) }
+          : node
+      );
+      copy.sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+        if (a.kind === 'directory') return a.name.localeCompare(b.name, 'zh-CN');
+        if (sortBy === 'date') return (b.lastModified || 0) - (a.lastModified || 0);
+        if (sortBy === 'type') return (a.mode || 'md').localeCompare(b.mode || 'md') || a.name.localeCompare(b.name, 'zh-CN');
+        return a.name.localeCompare(b.name, 'zh-CN');
+      });
+      return copy;
+    };
+    return sortNodes(icloudTree);
+  }, [icloudTree, sortBy]);
+
   if (!isOpen) return null;
 
   const scrollToHeading = (id: string, text: string) => {
@@ -120,24 +140,27 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
       onHeadingClick(id, text);
     }
 
-    setTimeout(() => {
-      const element = document.getElementById(id);
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
-
+    const tryScroll = (attempt = 0) => {
       const previewContainer = document.querySelector('.easymd-preview');
-      if (!previewContainer) return;
-
-      const headings = previewContainer.querySelectorAll('h1, h2, h3, h4, h5, h6');
-      for (const h of Array.from(headings)) {
-        if (h.textContent?.includes(text)) {
-          h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (previewContainer) {
+        const headings = Array.from(previewContainer.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+        const byId = headings.find((h) => h.id === id);
+        if (byId) {
+          byId.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        const trimmed = text.trim();
+        const byExactText = headings.find((h) => h.textContent?.trim() === trimmed);
+        if (byExactText) {
+          byExactText.scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
       }
-    }, 50);
+      if (attempt < 12) {
+        setTimeout(() => tryScroll(attempt + 1), 50);
+      }
+    };
+    setTimeout(() => tryScroll(0), 50);
   };
 
   return (
@@ -204,9 +227,12 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
             {/* Actions: Sort, New Folder, New Doc */}
             <div className="flex items-center space-x-0.5 flex-shrink-0">
               {/* Sort Dropdown */}
-              <div className="relative">
+              <div className="relative" onClick={(e) => e.stopPropagation()}>
                 <button
-                  onClick={() => setIsSortDropdownOpen((prev) => !prev)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsSortDropdownOpen((prev) => !prev);
+                  }}
                   className="p-1 rounded-md text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10"
                   title="排序方式"
                 >
@@ -335,7 +361,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
                 <div className="pt-1 border-t border-blue-200/40 dark:border-blue-800/30">
                   <DirectoryTree
                     treeMode="icloud"
-                    icloudNodes={icloudTree}
+                    icloudNodes={sortedICloudTree}
                     rootHandle={icloudDir.handle || undefined}
                     activeICloudPath={documents.find((doc) => doc.id === currentDocId)?.path}
                     currentDocId={currentDocId}
@@ -363,36 +389,38 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
             {(sortedDocs.length > 0 || !icloudDir.handle) && <div className="space-y-1 pt-1">
               <div className="px-2 py-1 flex flex-col items-start gap-1.5 text-[11px] font-semibold text-gray-400">
                 <span className="max-w-full truncate whitespace-nowrap">浏览器草稿</span>
-                <div className="flex flex-wrap items-center gap-1 whitespace-nowrap">
-                  <button
-                    onClick={() => onNewFolder(null)}
-                    className="px-1 text-gray-500 hover:text-blue-600 hover:underline"
-                    title="新建文件夹"
-                  >
-                    +目录
-                  </button>
-                  <button
-                    onClick={() => onNewDoc('md', null)}
-                    className="px-1 text-blue-500 hover:underline"
-                    title="新建 MD"
-                  >
-                    +MD
-                  </button>
-                  <button
-                    onClick={() => onNewDoc('h5', null)}
-                    className="px-1 text-emerald-500 hover:underline"
-                    title="新建 H5"
-                  >
-                    +H5
-                  </button>
-                  <button
-                    onClick={() => onNewDoc('txt', null)}
-                    className="px-1 text-amber-500 hover:underline"
-                    title="新建 TXT"
-                  >
-                    +TXT
-                  </button>
-                </div>
+                {!icloudDir.handle && (
+                  <div className="flex flex-wrap items-center gap-1 whitespace-nowrap">
+                    <button
+                      onClick={() => onNewFolder(null)}
+                      className="px-1 text-gray-500 hover:text-blue-600 hover:underline"
+                      title="新建文件夹"
+                    >
+                      +目录
+                    </button>
+                    <button
+                      onClick={() => onNewDoc('md', null)}
+                      className="px-1 text-blue-500 hover:underline"
+                      title="新建 MD"
+                    >
+                      +MD
+                    </button>
+                    <button
+                      onClick={() => onNewDoc('h5', null)}
+                      className="px-1 text-emerald-500 hover:underline"
+                      title="新建 H5"
+                    >
+                      +H5
+                    </button>
+                    <button
+                      onClick={() => onNewDoc('txt', null)}
+                      className="px-1 text-amber-500 hover:underline"
+                      title="新建 TXT"
+                    >
+                      +TXT
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Local Folder & Document Tree Component */}
@@ -400,6 +428,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
                 treeMode="local"
                 folders={icloudDir.handle ? [] : folders}
                 documents={icloudDir.handle ? sortedDocs.map((doc) => ({ ...doc, folderId: null })) : sortedDocs}
+                canDeleteLastLocalDoc={documents.length > sortedDocs.length}
                 currentDocId={currentDocId}
                 searchQuery={searchQuery}
                 onSelectDoc={onSelectDoc}

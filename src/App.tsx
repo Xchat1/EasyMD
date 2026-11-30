@@ -128,6 +128,11 @@ export function App() {
     return documents.find((d) => d.id === currentDocId) || documents[0];
   }, [documents, currentDocId]);
 
+  // Reset cursor position when switching documents
+  useEffect(() => {
+    setCursorPos({ line: 1, col: 1 });
+  }, [currentDoc?.id]);
+
   // Sync concise window title
   useEffect(() => {
     if (currentDoc?.title) {
@@ -301,6 +306,11 @@ export function App() {
       if (doc.fileHandle && doc.lastSyncedContent !== undefined) saveQueue.bind(doc.id, doc.fileHandle, doc.lastSyncedContent);
     }
     setDocuments(connection.documents);
+    setCurrentDocId((prevId) =>
+      connection.documents.some((doc) => doc.id === prevId)
+        ? prevId
+        : (connection.documents[0]?.id || prevId)
+    );
     setHandlesRestored(true);
     const tree = await listDirectoryTree(connection.root);
     setIcloudDir({ handle: connection.root, name: 'EasyMD', isSyncing: false, lastSyncedAt: null, filesCount: flattenICloudTree(tree).length });
@@ -440,7 +450,7 @@ export function App() {
 
   // New Document handler (supports folder placement)
   const handleNewDoc = (targetMode: DocMode, folderId?: string | null) => {
-    if (fileOperationRef.current || !writableRef.current || !handlesRestored) return;
+    if (fileOperationRef.current || !writableRef.current || !readyRef.current) return;
     if (mountedRootRef.current) { void handleCreateICloudFileInDir(mountedRootRef.current, targetMode); return; }
     const newId = crypto.randomUUID();
     const newDoc: DocumentItem = {
@@ -557,7 +567,7 @@ export function App() {
   // Picker results and Finder requests share the same serial import queue.
   const handleOpenFile = async () => {
     if (choosingFile.current) return;
-    if (!handlesRestored) { toast.info('文稿目录正在准备，请稍后再打开。'); return; }
+    if (!readyRef.current) { toast.info('文稿目录正在准备，请稍后再打开。'); return; }
     if (!writableRef.current) { toast.error('请先恢复文稿目录的写入权限，再打开文件。'); return; }
     choosingFile.current = true;
     try {
@@ -625,7 +635,7 @@ export function App() {
 
   // File mutations pause editor input until handles and save queues are consistent again.
   const withFileOperation = async (operation: () => Promise<void>) => {
-    if (!writableRef.current || !handlesRestored || fileOperationRef.current) return;
+    if (!writableRef.current || !readyRef.current || fileOperationRef.current) return;
     fileOperationRef.current = true;
     setIsFileOperation(true);
     try {
@@ -735,8 +745,9 @@ export function App() {
       if (!handle) throw new Error('创建失败：请检查名称、同名文件和目录写入权限');
       const id = crypto.randomUUID();
       const path = await mountedRootRef.current?.resolve(handle);
+      const detectedMode = detectFileMode(handle.name);
       saveQueue.bind(id, handle, '');
-      setDocuments((prev) => [{ ...desktopBinding(handle), id, title: handle.name, content: '', mode,
+      setDocuments((prev) => [{ ...desktopBinding(handle), id, title: handle.name, content: '', mode: detectedMode,
         updatedAt: Date.now(), isModified: false, fileHandle: handle, isICloudFile: true,
         path: path?.join('/'), lastSyncedContent: '' }, ...prev]);
       setCurrentDocId(id);
@@ -789,7 +800,7 @@ export function App() {
       const diskContent = await readICloudFileContent(handle);
       saveQueue.bind(doc.id, handle, doc.content);
       const newPath = await mountedRootRef.current?.resolve(handle);
-      rebound.set(doc.id, { ...doc, ...desktopBinding(handle), title: handle.name, fileHandle: handle,
+      rebound.set(doc.id, { ...doc, ...desktopBinding(handle), title: handle.name, mode: detectFileMode(handle.name), fileHandle: handle,
         path: newPath?.join('/'), lastSyncedContent: doc.content, isModified: diskContent !== doc.content });
       if (diskContent !== doc.content) saveQueue.schedule(doc.id, doc.content);
     }
@@ -856,7 +867,8 @@ export function App() {
   // Global Keyboard Shortcuts (Mac-oriented)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isTargetInput = (e.target as HTMLElement)?.tagName === 'INPUT';
+      const targetTag = (e.target as HTMLElement)?.tagName;
+      const isTargetInput = targetTag === 'INPUT' || targetTag === 'TEXTAREA';
       const isMac =
         navigator.userAgent.includes('Mac') ||
         (navigator.platform && navigator.platform.toUpperCase().indexOf('MAC') >= 0);
@@ -912,6 +924,7 @@ export function App() {
         setIsExportOpen(false);
         setIsShortcutsOpen(false);
         setIsSettingsOpen(false);
+        setIsICloudGuideOpen(false);
       }
     };
 
@@ -925,12 +938,10 @@ export function App() {
       document.documentElement.requestFullscreen().catch((err) => {
         console.warn('Fullscreen error:', err);
       });
-      setIsFullscreen(true);
     } else {
       document.exitFullscreen().catch((err) => {
         console.warn('Exit fullscreen error:', err);
       });
-      setIsFullscreen(false);
     }
   };
 
@@ -1095,11 +1106,15 @@ export function App() {
             isDraggingSidebar ? 'pointer-events-none select-none' : ''
           }`}
         >
-          {/* Quick Toolbar */}
-          <EditorToolbar
-            mode={currentDoc.mode}
-            onInsertText={handleInsertText}
-          />
+          {/* Quick Toolbar (only shown when editor pane is visible) */}
+          {(layout !== 'preview' || currentDoc.mode === 'txt') && (
+            <div className="print-hide">
+              <EditorToolbar
+                mode={currentDoc.mode}
+                onInsertText={handleInsertText}
+              />
+            </div>
+          )}
 
           {/* Editors & Previews according to Mode and Layout */}
           <div className="flex-1 flex overflow-hidden relative">
