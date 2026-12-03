@@ -12,6 +12,11 @@
   <ol id="results"></ol>
   <p id="summary" aria-live="polite">正在运行…</p>
   <script type="module">
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { flushSync } from 'react-dom';
+    import { PreviewArea } from '../src/components/PreviewArea.tsx';
+    import { DialogProvider } from '../src/context/DialogContext.tsx';
     import { renderMarkdown, extractToc } from '../src/utils/markdown.ts';
     import { readMermaidSource, renderMermaidSvg } from '../src/utils/diagrams.ts';
     import { exportDocumentHtml } from '../src/utils/fileSystem.ts';
@@ -34,6 +39,31 @@
         result.textContent = `FAIL — ${name}\n${error.stack || error.message}`;
       }
     };
+
+    await run('同一份内容可在 Markdown 和 HTML 沙箱预览间切换', async () => {
+      const content = '# 标题\n\n<p>正文</p>';
+      const host = document.body.appendChild(document.createElement('div'));
+      const root = createRoot(host);
+      const previewRef = React.createRef();
+      const show = async (mode) => {
+        flushSync(() => root.render(React.createElement(DialogProvider, null,
+          React.createElement(PreviewArea, { content, mode, theme: 'light', previewRef }))));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      };
+      try {
+        await show('md');
+        assert(host.querySelector('h1')?.textContent === '标题', 'Markdown 标题未渲染');
+        await show('h5');
+        const frame = host.querySelector('iframe');
+        assert(frame?.getAttribute('sandbox') === '', 'HTML 预览缺少默认沙箱限制');
+        assert(parse(frame.srcdoc).querySelector('p')?.textContent === '正文', '切换后 HTML 沙箱未加载正文');
+        await show('md');
+        assert(!host.querySelector('iframe') && host.querySelector('h1')?.textContent === '标题', '未恢复 Markdown 预览');
+      } finally {
+        root.unmount();
+        host.remove();
+      }
+    });
 
     await run('真实净化后保留 Mermaid 箭头源码，且可从纯文本恢复', async () => {
       const source = 'graph TD\nA["Start <b>label</b>"] --> B[End]';

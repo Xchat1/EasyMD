@@ -45,7 +45,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = ({
 
   // Wrap partial HTML in responsive container for realistic mobile/tablet preview
   const safeIframeDoc = React.useMemo(() => {
-    if (!content) return '';
+    if (mode !== 'h5' || !content) return '';
     const trimmed = content.trim().toLowerCase();
     if (trimmed.startsWith('<!doctype html') || trimmed.startsWith('<html')) {
       return createPreviewDocument(content, allowNetwork);
@@ -70,7 +70,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = ({
 ${content}
 </body>
 </html>`, allowNetwork);
-  }, [content, allowNetwork]);
+  }, [content, mode, allowNetwork]);
 
   // Markdown rendering
   useEffect(() => {

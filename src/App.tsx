@@ -21,6 +21,7 @@ import {
 } from './types';
 import { TEMPLATES } from './utils/templates';
 import { extractToc, calculateDocStats } from './utils/markdown';
+import { insertMarkdownBlock } from './utils/markdownBlocks';
 import { openLocalFile, downloadFile, exportDocumentHtml, printDocument, copyDocumentRichText } from './utils/fileSystem';
 import { parseDocuments, parseFolders, serializeDocuments, removeFolderTree } from './utils/documents';
 import { connectDesktopWorkspace, restoreDesktopDocuments, desktopBinding } from './utils/desktopWorkspace';
@@ -52,7 +53,7 @@ function readStoredPreference(key: string): string | null {
 }
 
 export function App() {
-  const { confirm, prompt, toast } = useDialog();
+  const { confirm, prompt, toast, isDialogOpen } = useDialog();
   const workspace = useWorkspaceLock();
   // Fresh browser profiles must open an existing workspace instead of importing
   // the built-in examples over and over after an uninstall or data reset.
@@ -828,13 +829,10 @@ export function App() {
   });
 
   // Insert text into CodeMirror at cursor
-  const handleInsertText = (before: string, after: string = '', defaultText: string = '') => {
+  const handleInsertText = useCallback((before: string, after: string = '', defaultText: string = '') => {
     if (fileOperationRef.current || !writableRef.current || !readyRef.current) return;
     const view = editorRef.current?.view;
-    if (!view) {
-      handleContentChange(currentDoc.content + before + defaultText + after);
-      return;
-    }
+    if (!view) return;
 
     const selection = view.state.selection.main;
     const selectedText = view.state.sliceDoc(selection.from, selection.to) || defaultText;
@@ -853,7 +851,7 @@ export function App() {
     });
 
     view.focus();
-  };
+  }, []);
 
   // Sync Fullscreen state with native browser events
   useEffect(() => {
@@ -867,8 +865,6 @@ export function App() {
   // Global Keyboard Shortcuts (Mac-oriented)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const targetTag = (e.target as HTMLElement)?.tagName;
-      const isTargetInput = targetTag === 'INPUT' || targetTag === 'TEXTAREA';
       const isMac =
         navigator.userAgent.includes('Mac') ||
         (navigator.platform && navigator.platform.toUpperCase().indexOf('MAC') >= 0);
@@ -895,24 +891,6 @@ export function App() {
           case '/':
             e.preventDefault();
             setIsShortcutsOpen((s) => !s);
-            break;
-          case 'b':
-            if (!isTargetInput && currentDoc.mode === 'md') {
-              e.preventDefault();
-              handleInsertText('**', '**', '加粗文本');
-            }
-            break;
-          case 'i':
-            if (!isTargetInput && currentDoc.mode === 'md') {
-              e.preventDefault();
-              handleInsertText('*', '*', '斜体文本');
-            }
-            break;
-          case 'k':
-            if (!isTargetInput && currentDoc.mode === 'md') {
-              e.preventDefault();
-              handleInsertText('[', '](https://)', '链接说明');
-            }
             break;
           case 'p':
             e.preventDefault();
@@ -1112,6 +1090,12 @@ export function App() {
               <EditorToolbar
                 mode={currentDoc.mode}
                 onInsertText={handleInsertText}
+                onInsertBlock={(kind) => {
+                  const view = editorRef.current?.view;
+                  if (view && writableRef.current && readyRef.current && !fileOperationRef.current) {
+                    insertMarkdownBlock(view, kind);
+                  }
+                }}
               />
             </div>
           )}
@@ -1137,6 +1121,8 @@ export function App() {
                   theme={effectiveTheme}
                   settings={settings}
                   editorRef={editorRef}
+                  onFormatText={isDialogOpen || isExportOpen || isShortcutsOpen || isSettingsOpen || isICloudGuideOpen
+                    ? undefined : handleInsertText}
                   readOnly={isFileOperation || !handlesRestored || !workspace.isWritable}
                   onCursorChange={(line, col) => setCursorPos({ line, col })}
                 />

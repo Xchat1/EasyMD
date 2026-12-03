@@ -87,9 +87,7 @@ export class FileSaveQueue {
       // Retry an earlier failure once, but never spin on a failure from this flush.
       if (!binding.active && !binding.pending && binding.failedSnapshot) {
         binding.pending = binding.failedSnapshot;
-        binding.error = undefined;
       }
-      if (!binding.active && binding.pending) binding.error = undefined;
       while (true) {
         if (!this.isCurrent(binding)) return true;
         if (binding.active) {
@@ -97,8 +95,8 @@ export class FileSaveQueue {
           // Completion may have started a newer snapshot; always inspect it again.
           continue;
         }
-        if (binding.error) return false;
-        if (!binding.pending) return true;
+        // A failed older write may have a newer draft waiting on its debounce.
+        if (!binding.pending) return !binding.error;
         if (binding.timer) clearTimeout(binding.timer);
         binding.timer = undefined;
         await this.start(binding);

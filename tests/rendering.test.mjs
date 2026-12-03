@@ -48,6 +48,14 @@ test('TOC excludes code and uses exactly the same unique IDs as headings', () =>
   assert.deepEqual(extractToc('# Intro'), [{ id: 'intro', text: 'Intro', level: 1 }]);
 });
 
+test('TOC and preview preserve anchor order when numbered headings collide with generated IDs', () => {
+  const titles = ['Note-2', 'Note', 'NOTE', 'Note', 'Note-1', 'Note-1-1', 'Note-1', 'Note-4', 'Note', 'Note-2'];
+  const markdown = titles.map((title) => '# ' + title).join('\n');
+  const ids = ['note-2', 'note', 'note-1', 'note-3', 'note-1-1', 'note-1-1-1', 'note-1-2', 'note-4', 'note-5', 'note-2-1'];
+  assert.deepEqual(extractToc(markdown).map((heading) => heading.id), ids);
+  assert.deepEqual([...compileMarkdown(markdown).matchAll(/<h1 id="([^"]+)"/g)].map((match) => match[1]), ids);
+});
+
 test('TXT HTML export preserves literal markup and line breaks', async () => {
   const html = await exportDocumentHtml('notes.txt', 'a <b>b</b>\n<script>alert(1)</script>', 'txt');
   assert.match(html, /<pre class="plain-text">a &lt;b&gt;b&lt;\/b&gt;\n&lt;script&gt;/);

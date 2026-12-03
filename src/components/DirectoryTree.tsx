@@ -93,6 +93,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   searchQuery = '',
 }) => {
   const { confirm } = useDialog();
+  const query = searchQuery.trim().toLowerCase();
 
   // Local state for inline renaming
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -131,14 +132,13 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
   // --- RENDER ICLOUD RECURSIVE TREE ---
   const renderICloudNode = (node: ICloudNode, level: number = 0, parentHandle?: FileSystemDirectoryHandle) => {
-    const isExpanded = !!searchQuery.trim() || expandedICloudPaths[node.path] !== false;
+    const isExpanded = !!query || expandedICloudPaths[node.path] !== false;
     const isRenaming = renamingId === `icloud-${node.path}`;
 
     // Filter match
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchesSelf = node.name.toLowerCase().includes(q);
-      const matches = (entry: ICloudNode): boolean => entry.name.toLowerCase().includes(q) ||
+    if (query) {
+      const matchesSelf = node.name.toLowerCase().includes(query);
+      const matches = (entry: ICloudNode): boolean => entry.name.toLowerCase().includes(query) ||
         !!entry.children?.some(matches);
       const matchesChild = node.children?.some(matches);
       if (!matchesSelf && !matchesChild) return null;
@@ -390,7 +390,6 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   };
 
   const renderLocalFolder = (folder: LocalFolderNode, level: number = 0) => {
-    const query = searchQuery.trim().toLowerCase();
     if (query && !localFolderMatches(folder, query)) return null;
     const isExpanded = !!query || folder.isExpanded !== false;
     const isRenaming = renamingId === `folder-${folder.id}`;
@@ -519,7 +518,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
     const isDocRenaming = renamingId === `doc-${doc.id}`;
     const isActive = doc.id === currentDocId;
 
-    if (searchQuery.trim() && !doc.title.toLowerCase().includes(searchQuery.toLowerCase())) {
+    if (query && !doc.title.toLowerCase().includes(query)) {
       return null;
     }
 

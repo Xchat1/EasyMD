@@ -30,9 +30,9 @@
   const settings = {fontSize:14,lineNumbers:true,wordWrap:true,tabSize:2};
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  async function mount(id, content, readOnly = false, mode = 'md') {
+  async function mount(id, content, readOnly = false, mode = 'md', onFormatText) {
     flushSync(() => root.render(React.createElement(EditorArea, {key:id, content, readOnly,
-      editorRef:ref, mode, theme:'light', settings, onChange() {}})));
+      editorRef:ref, mode, theme:'light', settings, onFormatText, onChange() {}})));
     await tick();
     assert(ref.current?.view, '编辑器未初始化');
   }
@@ -155,6 +155,25 @@
     await mount('M', 'Original', false, 'txt');
     reader.complete();
     assert(ref.current.view.state.doc.toString() === 'Original', '模式切换后仍插入图片标记');
+  });
+  await run('Markdown 格式快捷键仅在可编辑正文中生效', async () => {
+    const calls = [];
+    const onFormat = (before, after) => calls.push([before, after]);
+    const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? 'metaKey' : 'ctrlKey';
+    const press = (key, target = ref.current.view.contentDOM) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, [modifier]: true, bubbles: true, cancelable: true }));
+    await mount('shortcuts', 'sample', false, 'md', onFormat);
+    ref.current.view.focus();
+    for (const key of ['b', 'i', 'k']) press(key);
+    assert(JSON.stringify(calls) === JSON.stringify([['**', '**'], ['*', '*'], ['[', '](https://)']]), '正文快捷键未调用对应的 Markdown 格式操作');
+    press('b', document.body);
+    await mount('shortcuts', 'sample', true, 'md', onFormat);
+    press('k');
+    await mount('shortcuts', 'sample', false, 'md'); // An open modal disables formatting.
+    press('i');
+    await mount('shortcuts', 'sample', false, 'h5', onFormat);
+    press('b');
+    assert(calls.length === 3, '正文以外、只读、浮层或 HTML 模式触发了 Markdown 格式操作');
   });
   root.unmount();
   window.FileReader = originalReader;

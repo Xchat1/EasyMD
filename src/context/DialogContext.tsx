@@ -40,6 +40,7 @@ export interface ToastItem {
 }
 
 interface DialogContextValue {
+  isDialogOpen: boolean;
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   prompt: (options: PromptOptions) => Promise<string | null>;
   toast: {
@@ -275,7 +276,7 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   return (
-    <DialogContext.Provider value={{ confirm, prompt, toast }}>
+    <DialogContext.Provider value={{ confirm, prompt, toast, isDialogOpen: activeDialog !== null }}>
       {children}
 
       {/* Floating macOS Toast Notifications */}

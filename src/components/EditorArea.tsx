@@ -4,7 +4,8 @@ import { markdown } from '@codemirror/lang-markdown';
 import { html } from '@codemirror/lang-html';
 import { indentUnit } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { EditorView } from '@codemirror/view';
+import { Prec } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
 import { DocMode, EditorSettings, ThemeMode } from '../types';
 import { escapeHtml } from '../utils/html';
 import { MAX_DOCUMENT_BYTES, utf8ByteLength } from '../utils/documentLimits';
@@ -17,6 +18,7 @@ interface EditorAreaProps {
   settings: EditorSettings;
   editorRef: React.RefObject<ReactCodeMirrorRef | null>;
   onCursorChange?: (line: number, col: number) => void;
+  onFormatText?: (before: string, after: string, defaultText: string) => void;
   readOnly?: boolean;
 }
 
@@ -38,6 +40,7 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
   settings,
   editorRef,
   onCursorChange,
+  onFormatText,
   readOnly = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -74,6 +77,18 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
     const list = [];
     if (mode === 'md') {
       list.push(markdown());
+      if (onFormatText) {
+        const format = (before: string, after: string, placeholder: string) => (view: EditorView) => {
+          if (view.state.readOnly) return false;
+          onFormatText(before, after, placeholder);
+          return true;
+        };
+        list.push(Prec.highest(keymap.of([
+          { key: 'Mod-b', run: format('**', '**', '加粗文本') },
+          { key: 'Mod-i', run: format('*', '*', '斜体文本') },
+          { key: 'Mod-k', run: format('[', '](https://)', '链接说明') },
+        ])));
+      }
     } else if (mode === 'h5') {
       list.push(html());
     }
@@ -120,7 +135,7 @@ export const EditorArea: React.FC<EditorAreaProps> = ({
     );
 
     return list;
-  }, [mode, settings.wordWrap, settings.fontSize, settings.tabSize]);
+  }, [mode, onFormatText, settings.wordWrap, settings.fontSize, settings.tabSize]);
 
   // Keep asynchronous reads attached to the editor that initiated them. A shared
   // ref may already point at another document when FileReader completes.

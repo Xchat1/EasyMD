@@ -51,14 +51,31 @@ test('cloud root files expose rename and delete controls with the actual parent'
 });
 
 test('deep cloud search keeps matching descendants visible', () => {
-  const html = renderTree({ treeMode: 'icloud', searchQuery: 'target',
+  const html = renderTree({ treeMode: 'icloud', searchQuery: '  TEAM NOTES  ',
     icloudNodes: [{ kind: 'directory', name: 'one', path: 'one', handle: {}, children: [
       { kind: 'directory', name: 'two', path: 'one/two', handle: {}, children: [
-        { kind: 'file', name: 'target.md', path: 'one/two/target.md', handle: {}, mode: 'md' },
+        { kind: 'file', name: 'team notes.md', path: 'one/two/team notes.md', handle: {}, mode: 'md' },
+        { kind: 'file', name: 'other.md', path: 'one/two/other.md', handle: {}, mode: 'md' },
       ] },
     ] }],
   });
-  assert.match(html, /target\.md/);
+  assert.match(html, /team notes\.md/);
+  assert.doesNotMatch(html, /other\.md/);
+});
+
+test('draft search ignores outer spaces for both nested and root documents', () => {
+  const html = renderTree({ treeMode: 'local', searchQuery: '  TEAM NOTES  ',
+    folders: [{ id: 'group', name: 'Research', isExpanded: false }],
+    documents: [
+      { id: 'nested', title: 'Team Notes.md', mode: 'md', folderId: 'group', updatedAt: 1 },
+      { id: 'root', title: 'Team Notes.txt', mode: 'txt', updatedAt: 1 },
+      { id: 'other', title: 'TeamNotes.md', mode: 'md', updatedAt: 1 },
+    ],
+  });
+  assert.match(html, /Research/);
+  assert.match(html, /Team Notes\.md/);
+  assert.match(html, /Team Notes\.txt/);
+  assert.doesNotMatch(html, /TeamNotes\.md/);
 });
 
 test('legacy orphaned documents remain accessible in the root tree', () => {

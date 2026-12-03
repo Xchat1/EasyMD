@@ -226,26 +226,27 @@ test('reverting a pending edit to the in-flight version does not write the super
   saves.cancel();
 });
 
-test('flush waits for a newer snapshot whose debounce elapsed during a failed write', async () => {
-  const started = deferred();
-  const release = deferred();
-  const file = fileHandle('zero', { beforeWrite: async (content) => {
-    if (content === 'one') { started.resolve(); await release.promise; throw new Error('transient write failure'); }
-  } });
-  const { saves } = queue({ delayMs: 0 });
-  saves.bind('id', file.handle, 'zero');
-  saves.schedule('id', 'one');
-  const flushing = saves.flush();
-  await started.promise;
-  saves.schedule('id', 'two');
-  // Let the second snapshot's scheduled callback run while the first write is still active.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  release.resolve();
-  assert.equal(await flushing, true);
-  assert.deepEqual(file.writes, ['two']);
-  assert.equal(file.read(), 'two');
-  saves.cancel();
-});
+for (const debounceElapsed of [false, true]) {
+  test(`flush saves the newer draft when a write fails ${debounceElapsed ? 'after' : 'before'} its debounce expires`, async (t) => {
+    const started = deferred();
+    const release = deferred();
+    const file = fileHandle('zero', { beforeWrite: async (content) => {
+      if (content === 'one') { started.resolve(); await release.promise; throw new Error('transient write failure'); }
+    } });
+    const { saves } = queue({ delayMs: debounceElapsed ? 0 : 60_000 });
+    t.after(() => saves.cancel());
+    saves.bind('id', file.handle, 'zero');
+    saves.schedule('id', 'one');
+    const flushing = saves.flush();
+    await started.promise;
+    saves.schedule('id', 'two');
+    if (debounceElapsed) await new Promise((resolve) => setTimeout(resolve, 0));
+    release.resolve();
+    assert.equal(await flushing, true);
+    assert.deepEqual(file.writes, ['two']);
+    assert.equal(file.read(), 'two');
+  });
+}
 
 test('disconnect during permission acquisition prevents creating a writable stream', async () => {
   const permission = deferred();

@@ -70,14 +70,20 @@ function headingText(tokens: Token[]): string {
 }
 
 function headingAllocator() {
-  const used = new Set<string>();
+  // Each assigned ID reserves its name and remembers where its next duplicate should start.
+  const nextSuffix = new Map<string, number>();
   return (tokens: Token[], level: number): TocItem => {
     const text = headingText(tokens);
     const base = text.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'heading';
     let id = base;
-    let suffix = 1;
-    while (used.has(id)) id = `${base}-${suffix++}`;
-    used.add(id);
+    let suffix = nextSuffix.get(base);
+    if (suffix !== undefined) {
+      do {
+        id = `${base}-${suffix++}`;
+      } while (nextSuffix.has(id));
+      nextSuffix.set(base, suffix);
+    }
+    nextSuffix.set(id, 1);
     return { id, text, level };
   };
 }

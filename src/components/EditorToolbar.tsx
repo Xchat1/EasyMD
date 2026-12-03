@@ -20,13 +20,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { DocMode } from '../types';
+import type { MarkdownBlock } from '../utils/markdownBlocks';
 
 interface EditorToolbarProps {
   mode: DocMode;
   onInsertText: (before: string, after?: string, defaultText?: string) => void;
+  onInsertBlock: (kind: MarkdownBlock) => void;
 }
 
-export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText }) => {
+export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText, onInsertBlock }) => {
   return (
     <div className="h-9 px-3 bg-[#fdfdfd]/80 dark:bg-[#1c1c1e]/80 border-b border-black/[0.05] dark:border-white/[0.06] flex items-center justify-between overflow-x-auto no-scrollbar select-none text-gray-700 dark:text-gray-300">
       <div className="flex items-center space-x-1">
@@ -59,21 +61,21 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
 
             {/* Headings */}
             <button
-              onClick={() => onInsertText('# ', '', '一级标题')}
+              onClick={() => onInsertBlock('h1')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="一级标题 (H1)"
             >
               <Heading1 size={14} />
             </button>
             <button
-              onClick={() => onInsertText('## ', '', '二级标题')}
+              onClick={() => onInsertBlock('h2')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="二级标题 (H2)"
             >
               <Heading2 size={14} />
             </button>
             <button
-              onClick={() => onInsertText('### ', '', '三级标题')}
+              onClick={() => onInsertBlock('h3')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="三级标题 (H3)"
             >
@@ -84,7 +86,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
 
             {/* Quotes, Codes */}
             <button
-              onClick={() => onInsertText('> ', '', '引用内容')}
+              onClick={() => onInsertBlock('quote')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="引用块"
             >
@@ -98,7 +100,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
               <Code size={14} />
             </button>
             <button
-              onClick={() => onInsertText('```javascript\n', '\n```', 'console.log("Hello, EasyMD!");')}
+              onClick={() => onInsertBlock('code')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="代码块"
             >
@@ -123,18 +125,14 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
               <Image size={14} />
             </button>
             <button
-              onClick={() =>
-                onInsertText(
-                  '\n| 列标题 1 | 列标题 2 | 列标题 3 |\n| :--- | :---: | ---: |\n| 文本左对齐 | 居中数据 | 靠右数值 |\n| 条目 A | 88% | 1,280 |\n'
-                )
-              }
+              onClick={() => onInsertBlock('table')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="插入表格"
             >
               <Table size={14} />
             </button>
             <button
-              onClick={() => onInsertText('- [ ] ', '', '待办事项')}
+              onClick={() => onInsertBlock('task')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="任务待办列表"
             >
@@ -145,7 +143,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
 
             {/* KaTeX & Mermaid */}
             <button
-              onClick={() => onInsertText('$$\n', '\n$$', 'E = mc^2')}
+              onClick={() => onInsertBlock('math')}
               className="flex items-center space-x-1 px-1.5 py-0.5 rounded text-xs hover:bg-black/5 dark:hover:bg-white/10 text-indigo-600 dark:text-indigo-400 font-medium"
               title="插入 LaTeX 数学公式"
             >
@@ -154,13 +152,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
             </button>
 
             <button
-              onClick={() =>
-                onInsertText(
-                  '\n```mermaid\n',
-                  '\n```\n',
-                  'flowchart TD\n    A[开始] --> B{判断分支}\n    B -->|是| C[执行流程]\n    B -->|否| D[结束]'
-                )
-              }
+              onClick={() => onInsertBlock('mermaid')}
               className="flex items-center space-x-1 px-1.5 py-0.5 rounded text-xs hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400 font-medium"
               title="插入 Mermaid 流程图"
             >
@@ -169,7 +161,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({ mode, onInsertText
             </button>
 
             <button
-              onClick={() => onInsertText('\n---\n')}
+              onClick={() => onInsertBlock('rule')}
               className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300"
               title="分割线"
             >
